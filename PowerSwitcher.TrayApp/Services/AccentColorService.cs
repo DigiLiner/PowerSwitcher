@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 
@@ -11,8 +11,6 @@ namespace PowerSwitcher.TrayApp.Services
     {
         static class Interop
         {
-            // Thanks, Quppa! -RR
-
             [DllImport("uxtheme.dll", EntryPoint = "#94", CharSet = CharSet.Unicode)]
             internal static extern int GetImmersiveColorSetCount();
 
@@ -31,12 +29,19 @@ namespace PowerSwitcher.TrayApp.Services
 
         public static Color GetColorByTypeName(string name)
         {
-            var colorSet = Interop.GetImmersiveUserColorSetPreference(false, false);
-            var colorType = Interop.GetImmersiveColorTypeFromName(name);
+            try
+            {
+                var colorSet = Interop.GetImmersiveUserColorSetPreference(false, false);
+                var colorType = Interop.GetImmersiveColorTypeFromName(name);
 
-            var rawColor = Interop.GetImmersiveColorFromColorSetEx(colorSet, colorType, false, 0);
+                var rawColor = Interop.GetImmersiveColorFromColorSetEx(colorSet, colorType, false, 0);
 
-            return FromABGR(rawColor);
+                return FromABGR(rawColor);
+            }
+            catch
+            {
+                return Color.FromRgb(0, 120, 215);
+            }
         }
 
         public static Color FromABGR(uint abgrValue)

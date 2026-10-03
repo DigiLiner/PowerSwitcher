@@ -1,4 +1,4 @@
-﻿using PowerSwitcher.TrayApp.Extensions;
+using PowerSwitcher.TrayApp.Extensions;
 using PowerSwitcher.TrayApp.Services;
 using System;
 using System.Collections.Generic;
@@ -98,7 +98,7 @@ namespace PowerSwitcher.TrayApp
         #endregion
 
         #region ServicesUpdates
-        private void UpdateTheme()
+        public void UpdateTheme()
         {
             // Call UpdateTheme before UpdateWindowPosition in case sizes change with the theme.
             ThemeService.UpdateThemeResources(Resources);
@@ -114,9 +114,9 @@ namespace PowerSwitcher.TrayApp
 
         private void UpdateWindowPosition()
         {
-            LayoutRoot.UpdateLayout();
-            LayoutRoot.Measure(new Size(double.PositiveInfinity, MaxHeight));
-            Height = LayoutRoot.DesiredSize.Height;
+            OuterBorder.UpdateLayout();
+            OuterBorder.Measure(new Size(double.PositiveInfinity, MaxHeight));
+            Height = OuterBorder.DesiredSize.Height + OuterBorder.Margin.Top + OuterBorder.Margin.Bottom;
 
             var taskbarState = TaskbarService.GetWinTaskbarState();
             switch (taskbarState.TaskbarPosition)

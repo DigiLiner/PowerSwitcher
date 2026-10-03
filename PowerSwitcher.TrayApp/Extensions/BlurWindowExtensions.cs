@@ -1,4 +1,4 @@
-﻿using PowerSwitcher.TrayApp.Services;
+using PowerSwitcher.TrayApp.Services;
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -6,15 +6,22 @@ using System.Windows.Interop;
 
 namespace PowerSwitcher.TrayApp.Extensions
 {
-    ////
-    //  Code heavily inspired by https://github.com/File-New-Project/EarTrumpet/blob/master/EarTrumpet/Extensions/BlurWindowExtensions.cs
-    ////
     static class BlurWindowExtensions
     {
         static class Interop
         {
             [DllImport("user32.dll")]
             internal static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttribData data);
+
+            [DllImport("dwmapi.dll")]
+            internal static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+            internal const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+            internal const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+            internal const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+
+            internal const int DWMWCP_ROUND = 2;
+            internal const int DWMSBT_TRANSIENTWINDOW = 3; // Acrylic
 
             [StructLayout(LayoutKind.Sequential)]
             internal struct WindowCompositionAttribData
@@ -36,20 +43,16 @@ namespace PowerSwitcher.TrayApp.Extensions
             [Flags]
             internal enum AccentFlags
             {
-                // ...
                 DrawLeftBorder = 0x20,
                 DrawTopBorder = 0x40,
                 DrawRightBorder = 0x80,
                 DrawBottomBorder = 0x100,
                 DrawAllBorders = (DrawLeftBorder | DrawTopBorder | DrawRightBorder | DrawBottomBorder)
-                // ...
             }
 
             internal enum WindowCompositionAttribute
             {
-                // ...
                 WCA_ACCENT_POLICY = 19
-                // ...
             }
 
             internal enum AccentState
@@ -62,11 +65,43 @@ namespace PowerSwitcher.TrayApp.Extensions
             }
         }
 
+        private static bool IsWindows11OrGreater => Environment.OSVersion.Version.Major >= 10 && Environment.OSVersion.Version.Build >= 22000;
+
         public static void EnableBlur(this Window window)
         {
             if (SystemParameters.HighContrast)
             {
-                return; // Blur is not useful in high contrast mode
+                return;
+            }
+
+            var windowHelper = new WindowInteropHelper(window);
+            IntPtr hwnd = windowHelper.Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            if (IsWindows11OrGreater)
+            {
+                try
+                {
+                    // Apply Windows 11 rounded corners
+                    int corner = Interop.DWMWCP_ROUND;
+                    Interop.DwmSetWindowAttribute(hwnd, Interop.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+
+                    // Apply dark/light mode attribute
+                    int darkMode = !UserSystemPreferencesService.IsAppsLightTheme ? 1 : 0;
+                    Interop.DwmSetWindowAttribute(hwnd, Interop.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
+
+                    // Apply Acrylic backdrop
+                    int backdrop = Interop.DWMSBT_TRANSIENTWINDOW;
+                    int hr = Interop.DwmSetWindowAttribute(hwnd, Interop.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
+                    if (hr == 0)
+                    {
+                        return;
+                    }
+                }
+                catch
+                {
+                    // Fall back to composition attribute
+                }
             }
 
             SetAccentPolicy(window, Interop.AccentState.ACCENT_ENABLE_BLURBEHIND);
@@ -80,24 +115,34 @@ namespace PowerSwitcher.TrayApp.Extensions
         private static void SetAccentPolicy(Window window, Interop.AccentState accentState)
         {
             var windowHelper = new WindowInteropHelper(window);
+            IntPtr hwnd = windowHelper.Handle;
+            if (hwnd == IntPtr.Zero) return;
 
-            var accent = new Interop.AccentPolicy();
-            accent.AccentState = accentState;
-            accent.AccentFlags = GetAccentFlagsForTaskbarPosition();
+            var accent = new Interop.AccentPolicy
+            {
+                AccentState = accentState,
+                AccentFlags = GetAccentFlagsForTaskbarPosition()
+            };
 
             var accentStructSize = Marshal.SizeOf(accent);
-
             var accentPtr = Marshal.AllocHGlobal(accentStructSize);
-            Marshal.StructureToPtr(accent, accentPtr, false);
+            try
+            {
+                Marshal.StructureToPtr(accent, accentPtr, false);
 
-            var data = new Interop.WindowCompositionAttribData();
-            data.Attribute = Interop.WindowCompositionAttribute.WCA_ACCENT_POLICY;
-            data.SizeOfData = accentStructSize;
-            data.Data = accentPtr;
+                var data = new Interop.WindowCompositionAttribData
+                {
+                    Attribute = Interop.WindowCompositionAttribute.WCA_ACCENT_POLICY,
+                    SizeOfData = accentStructSize,
+                    Data = accentPtr
+                };
 
-            Interop.SetWindowCompositionAttribute(windowHelper.Handle, ref data);
-
-            Marshal.FreeHGlobal(accentPtr);
+                Interop.SetWindowCompositionAttribute(hwnd, ref data);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(accentPtr);
+            }
         }
 
         private static Interop.AccentFlags GetAccentFlagsForTaskbarPosition()
